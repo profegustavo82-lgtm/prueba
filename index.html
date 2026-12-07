@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Consulta de notas</title>
+<link rel="stylesheet" href="estilos.css">
+</head>
+<body>
+<header><h1 id="titulo">📚 Consulta de notas</h1><p id="subtitulo">Escribe tu número de cédula para ver tu progreso</p></header>
+<main>
+  <form id="formulario" class="tarjeta">
+    <label for="cedula">Número de cédula</label>
+    <input id="cedula" inputmode="numeric" autocomplete="off" placeholder="Ej: 1000000001" required>
+    <div id="campoClave" class="oculto">
+      <label for="clave">Clave entregada por tu docente</label>
+      <input id="clave" type="password" autocomplete="off">
+    </div>
+    <button id="boton" disabled>Ver mis notas</button>
+    <div id="mensaje" class="aviso error" role="alert"></div>
+  </form>
+  <div id="resultado" aria-live="polite"></div>
+</main>
+<footer class="suave">¿Alguna nota no coincide? Habla con tu docente.</footer>
+<script src="comun.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

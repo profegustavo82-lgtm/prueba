@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Panel del docente</title>
+<link rel="stylesheet" href="estilos.css">
+</head>
+<body>
+<header><h1>🧑‍🏫 Panel del docente</h1><p>Convierte tu Excel en un archivo protegido. El Excel no sale de tu computador.</p></header>
+<main>
+  <section class="tarjeta">
+    <h2>1. Configura</h2>
+    <label for="titulo">Título que verán los estudiantes</label><input id="titulo" value="Consulta de notas">
+    <label for="maxima">Nota máxima</label><input id="maxima" type="number" step="0.1" value="5">
+    <label for="aprueba">Nota mínima para aprobar</label><input id="aprueba" type="number" step="0.1" value="3">
+  </section>
+  <section class="tarjeta">
+    <h2>2. Elige tu Excel</h2>
+    <p class="suave">Cada hoja es una materia. Columnas obligatorias: <b>Cedula</b> y <b>Nombre</b>. Opcional: <b>Clave</b>. Las demás son notas. <a href="plantilla_notas.xlsx" download>Descargar plantilla</a></p>
+    <input id="archivo" type="file" accept=".xlsx,.xls,.csv">
+    <div id="estado" class="aviso" role="status"></div>
+    <div id="vista" class="tabla"></div>
+  </section>
+  <section class="tarjeta">
+    <h2>3. Genera y publica</h2>
+    <p class="suave">Se descargará <b>datos.json</b>. Súbelo a tu repositorio reemplazando el anterior (Add file → Upload files → Commit changes).</p>
+    <button id="generar" disabled>Generar datos.json</button>
+    <div id="progreso" class="aviso ok" role="status"></div>
+  </section>
+</main>
+<script src="lib/xlsx.full.min.js"></script>
+<script src="comun.js"></script>
+<script src="docente.js"></script>
+</body>
+</html>
