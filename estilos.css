@@ -46,3 +46,10 @@ details.grupo details.grupo{background:#fff}
 details.grupo summary{display:block}
 details.grupo summary .fila{width:100%}
 .fila{display:flex;justify-content:space-between;gap:12px;font-weight:600}
+details.corte{padding:0}
+details.corte>summary{display:block;list-style:none;cursor:pointer;position:relative;padding:20px 22px 20px 48px}
+details.corte>summary::-webkit-details-marker{display:none}
+details.corte>summary::before{content:"▸";position:absolute;left:20px;top:20px;color:var(--marca);font-size:1.4rem;transition:transform .2s}
+details.corte[open]>summary::before{transform:rotate(90deg)}
+details.corte>summary h2{margin:0}
+details.corte>.cuerpo{padding:0 22px 22px;border-top:1px dashed var(--linea);padding-top:16px}

@@ -65,15 +65,28 @@ function bloqueResumen(principal, cob, c, esCorte) {
 
 function tarjetaMateria(m, c, esCorte = false) {
   const est = c.estructuras[m.m] || [];
-  const t = el("section", { className: "tarjeta" }, el("h2", { textContent: m.m }));
   const raiz = calcular({ h: est }, m.v);
   const final = typeof m.d === "number" ? m.d : null;
   const principal = final ?? raiz.valor;
-  if (principal !== null) t.append(bloqueResumen(principal, final !== null ? 1 : raiz.cob, c, esCorte));
-  if (est.length) t.append(el("p", { className: "suave pista", textContent: "👇 Toca cada sección para ver el detalle de tus notas." }));
-  est.forEach((x, k) => t.append(vistaNodo(x, raiz.hijos[k], c, 0)));
+  // Cada corte es un despegable; una materia suelta es una tarjeta normal.
+  const t = el(esCorte ? "details" : "section", { className: esCorte ? "tarjeta corte" : "tarjeta" });
+  const cuerpo = esCorte ? el("div", { className: "cuerpo" }) : t;
+  if (esCorte) {
+    const cab = [el("div", { className: "fila" }, el("h2", { textContent: m.m }),
+      el("span", { className: "val", textContent: principal === null ? "Pendiente" : fmt(principal) }))];
+    if (principal !== null) {
+      const relleno = el("span");
+      relleno.style.background = nivel(principal, c).color;
+      relleno.style.width = Math.max(0, Math.min(100, principal / c.maxima * 100)) + "%";
+      cab.push(el("div", { className: "barra" }, relleno));
+    }
+    t.append(el("summary", {}, ...cab), cuerpo);
+  } else t.append(el("h2", { textContent: m.m }));
+  if (principal !== null) cuerpo.append(bloqueResumen(principal, final !== null ? 1 : raiz.cob, c, esCorte));
+  if (est.length) cuerpo.append(el("p", { className: "suave pista", textContent: "👇 Toca cada sección para ver el detalle de tus notas." }));
+  est.forEach((x, k) => cuerpo.append(vistaNodo(x, raiz.hijos[k], c, 0)));
   for (const [nom, val] of m.t || [])
-    t.append(el("div", { className: "nota" }, el("div", { className: "fila" },
+    cuerpo.append(el("div", { className: "nota" }, el("div", { className: "fila" },
       el("span", { textContent: nom }), el("span", { className: "val", textContent: val }))));
   return t;
 }
