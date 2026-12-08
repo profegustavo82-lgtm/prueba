@@ -32,3 +32,17 @@ th,td{border-bottom:1px solid var(--linea);padding:7px 9px;text-align:left;white
 footer{text-align:center;padding:0 16px 30px}
 a{color:var(--marca)}
 @media print{header{padding:15px;background:none;color:#000}main{margin:0 auto}button,#formulario,footer{display:none!important}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+.pista{margin:14px 0 0}
+details.grupo{margin:10px 0;border:2px solid var(--linea);border-radius:13px;padding:2px 14px}
+details.grupo[open]{border-color:#c9cff2;background:#fafbff}
+details.grupo summary{list-style:none;cursor:pointer;position:relative;padding:10px 0 12px 24px}
+details.grupo summary::-webkit-details-marker{display:none}
+details.grupo summary::before{content:"▸";position:absolute;left:2px;top:9px;color:var(--marca);font-size:1.1rem;transition:transform .2s}
+details.grupo[open]>summary::before{transform:rotate(90deg)}
+details.grupo .hijos{padding:0 0 8px 8px;border-top:1px dashed var(--linea)}
+details.grupo details.grupo{background:#fff}
+.nota .val,.fila .val{white-space:nowrap}
+.fila .nom{min-width:0}
+details.grupo summary{display:block}
+details.grupo summary .fila{width:100%}
+.fila{display:flex;justify-content:space-between;gap:12px;font-weight:600}

@@ -14,3 +14,21 @@ async function derivar(cedula, clave, sal, iter) {
   const llave = await crypto.subtle.importKey("raw", bits.slice(16), "AES-GCM", false, ["encrypt", "decrypt"]);
   return { id: aB64(bits.slice(0, 16)), llave };
 }
+
+// Cálculo ponderado por niveles. Cada nodo: {n,w,i} (actividad) o {n,w,h:[...]} (grupo).
+// Devuelve {valor, cob, hijos}: valor = promedio de lo ya calificado, cob = fracción (0 a 1) calificada.
+function calcular(nodo, v) {
+  if (nodo.i !== undefined) {
+    const x = v[nodo.i];
+    return typeof x === "number" ? { valor: x, cob: 1, hijos: [] } : { valor: null, cob: 0, hijos: [] };
+  }
+  const hs = nodo.h, tot = hs.reduce((s, c) => s + c.w, 0);
+  const hijos = hs.map(c => calcular(c, v));
+  let cob = 0, pts = 0;
+  hs.forEach((c, k) => {
+    const p = tot > 0 ? c.w / tot : 1 / hs.length;
+    cob += p * hijos[k].cob;
+    pts += p * hijos[k].cob * (hijos[k].valor ?? 0);
+  });
+  return { valor: cob > 0 ? pts / cob : null, cob, hijos };
+}

@@ -1,5 +1,5 @@
 const $ = id => document.getElementById(id);
-let alumnos = null, requiereClave = false;
+let alumnos = null, requiereClave = false, estructuras = {};
 const norm = s => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toLowerCase();
 
 function valorCelda(v) {
@@ -8,61 +8,115 @@ function valorCelda(v) {
   const t = String(v).trim();
   return /^-?\d+([.,]\d+)?$/.test(t) ? Number(t.replace(",", ".")) : t;
 }
+function parseSeg(s) {
+  const m = s.match(/\(\s*(\d+(?:[.,]\d+)?)\s*%\s*\)/);
+  return { nombre: (m ? s.replace(m[0], "") : s).trim(), peso: m ? Number(m[1].replace(",", ".")) : 0 };
+}
 
 function leerLibro(libro, maxima) {
-  const mapa = new Map(), errores = [];
+  const mapa = new Map(), errores = [], estr = {};
   let hojasConClave = 0, hojas = 0;
   for (const materia of libro.SheetNames) {
+    const E = t => errores.push(`Hoja "${materia}": ${t}`);
     const filas = XLSX.utils.sheet_to_json(libro.Sheets[materia], { header: 1, raw: true, defval: null });
     if (!filas.length) continue;
     const cab = filas[0].map(c => String(c ?? "").trim());
     const iCed = cab.findIndex(c => ["cedula", "documento", "cc", "identificacion"].includes(norm(c)));
     const iNom = cab.findIndex(c => norm(c).startsWith("nombre"));
     const iCla = cab.findIndex(c => norm(c) === "clave");
-    if (iCed < 0 || iNom < 0) { errores.push(`Hoja "${materia}": faltan las columnas Cedula y Nombre.`); continue; }
+    if (iCed < 0 || iNom < 0) { E("faltan las columnas Cedula y Nombre."); continue; }
     hojas++; if (iCla >= 0) hojasConClave++;
-    const columnas = cab.map((c, i) => {
-      if (!c || [iCed, iNom, iCla].includes(i)) return null;
-      const p = c.match(/\(\s*(\d+(?:[.,]\d+)?)\s*%\s*\)/);
-      return { i, nombre: p ? c.replace(p[0], "").trim() : c, peso: p ? Number(p[1].replace(",", ".")) : 0,
-               final: /^(definitiva|nota final|final)$/.test(norm(c)) };
-    }).filter(Boolean);
-    const suma = columnas.reduce((s, c) => s + (c.final ? 0 : c.peso), 0);
-    if (suma > 100.01) errores.push(`Hoja "${materia}": los porcentajes suman ${suma}%.`);
+    const datos = filas.slice(1).map((f, n) => ({ f, fila: n + 2 })).filter(x => !x.f.every(v => v === null || String(v).trim() === ""));
+
+    // 1) Clasificar columnas: nota (actividad), definitiva escrita a mano, o texto (observaciones).
+    const cols = [];
+    cab.forEach((c, i) => {
+      if (!c || [iCed, iNom, iCla].includes(i)) return;
+      const segs = c.split(/[>|]/).map(parseSeg).filter(s => s.nombre);
+      if (!segs.length) return;
+      const vals = datos.map(x => valorCelda(x.f[i]));
+      const ponderada = segs.some(s => s.peso);
+      const hayNum = vals.some(v => typeof v === "number"), hayTxt = vals.some(v => typeof v === "string");
+      const final = segs.length === 1 && /^(definitiva|nota final|final)$/.test(norm(segs[0].nombre));
+      const texto = !final && !ponderada && (/^(observ|comentar|retroaliment)/.test(norm(segs.at(-1).nombre)) || (hayTxt && !hayNum));
+      cols.push({ i, segs, final, texto, nombre: segs.at(-1).nombre });
+    });
+
+    // 2) Construir el árbol corte > categoría > actividad.
+    const raiz = { h: [] }, hojasCol = [];
+    for (const col of cols.filter(c => !c.texto && !c.final)) {
+      let nodo = raiz;
+      col.segs.forEach((s, k) => {
+        const ultimo = k === col.segs.length - 1;
+        let hijo = nodo.h.find(x => x.n === s.nombre);
+        if (!hijo) { hijo = { n: s.nombre, w: s.peso }; nodo.h.push(hijo); }
+        else if (s.peso) {
+          if (hijo.w && hijo.w !== s.peso) E(`"${s.nombre}" aparece con porcentajes distintos (${hijo.w}% y ${s.peso}%).`);
+          hijo.w = s.peso;
+        }
+        if (ultimo) {
+          if (hijo.h || hijo.i !== undefined) E(`"${col.segs.map(x => x.nombre).join(" > ")}" está repetida o choca con otra columna.`);
+          else { hijo.i = hojasCol.length; hojasCol.push(col); }
+        } else {
+          if (hijo.i !== undefined) E(`"${s.nombre}" es una actividad y también un grupo; usa nombres distintos.`);
+          else hijo.h = hijo.h || [];
+        }
+        nodo = hijo;
+      });
+    }
+    const validar = (nodo, ruta) => {
+      if (!nodo.h) return;
+      const con = nodo.h.filter(c => c.w > 0).length;
+      if (con && con < nodo.h.length) E(`en ${ruta} algunos elementos tienen porcentaje y otros no.`);
+      else if (con) {
+        const s = nodo.h.reduce((a, c) => a + c.w, 0);
+        if (Math.abs(s - 100) > 0.01) E(`en ${ruta} los porcentajes suman ${+s.toFixed(2)}% y deben sumar 100%.`);
+      }
+      nodo.h.forEach(c => validar(c, `"${c.n}"`));
+    };
+    validar(raiz, "la hoja");
+    const colFinal = cols.find(c => c.final);
+    if (!hojasCol.length && !colFinal) { E("no hay columnas de notas."); continue; }
+    estr[materia] = raiz.h;
+
+    // 3) Leer a cada estudiante.
     const vistas = new Set();
-    filas.slice(1).forEach((f, n) => {
-      if (f.every(v => v === null || String(v).trim() === "")) return;
-      const donde = `Hoja "${materia}", fila ${n + 2}`;
+    for (const { f, fila } of datos) {
+      const donde = `Hoja "${materia}", fila ${fila}`;
       const cedula = limpiarCedula(f[iCed]), nombre = String(f[iNom] ?? "").trim();
       const clave = iCla >= 0 ? String(f[iCla] ?? "").trim() : "";
-      if (!cedula || !nombre) return errores.push(`${donde}: falta cédula o nombre.`);
-      if (iCla >= 0 && !clave) return errores.push(`${donde}: falta la clave.`);
-      if (vistas.has(cedula)) return errores.push(`${donde}: cédula repetida.`);
+      if (!cedula || !nombre) { errores.push(`${donde}: falta cédula o nombre.`); continue; }
+      if (iCla >= 0 && !clave) { errores.push(`${donde}: falta la clave.`); continue; }
+      if (vistas.has(cedula)) { errores.push(`${donde}: cédula repetida.`); continue; }
       vistas.add(cedula);
-      const items = columnas.map(c => {
-        const valor = valorCelda(f[c.i]);
-        if (typeof valor === "number" && (valor < 0 || valor > maxima) && (c.peso || c.final))
-          errores.push(`${donde}: "${c.nombre}" = ${valor} está fuera de 0 a ${maxima}.`);
-        if (typeof valor === "string" && (c.peso || c.final))
-          errores.push(`${donde}: "${c.nombre}" debe ser un número.`);
-        return { nombre: c.nombre, peso: c.peso, final: c.final, valor };
-      });
+      const num = (col, v) => {
+        if (v === null) return null;
+        if (typeof v === "string") { errores.push(`${donde}: "${col.nombre}" debe ser un número.`); return null; }
+        if (v < 0 || v > maxima) errores.push(`${donde}: "${col.nombre}" = ${v} está fuera de 0 a ${maxima}.`);
+        return v;
+      };
+      const v = hojasCol.map(col => num(col, valorCelda(f[col.i])));
+      const d = colFinal ? num(colFinal, valorCelda(f[colFinal.i])) : null;
+      const t = cols.filter(c => c.texto).map(c => [c.nombre, String(f[c.i] ?? "").trim()]).filter(x => x[1]);
       const a = mapa.get(cedula) ?? { cedula, nombre, clave, materias: [] };
       if (a.clave !== clave) errores.push(`${donde}: la clave es distinta a la de otra hoja.`);
-      a.materias.push({ materia, items });
+      a.materias.push({ m: materia, v, t, d });
       mapa.set(cedula, a);
-    });
+    }
   }
   if (hojasConClave && hojasConClave < hojas) errores.push("Si usas la columna Clave, debe estar en todas las hojas.");
-  return { alumnos: [...mapa.values()], errores, requiereClave: hojasConClave > 0 };
+  return { alumnos: [...mapa.values()], errores, requiereClave: hojasConClave > 0, estr };
 }
 
 function mostrarVista(lista) {
   const t = document.createElement("table");
   const fila = (celdas, tag) => { const tr = t.insertRow(); celdas.forEach(c => { const e = document.createElement(tag); e.textContent = c; tr.append(e); }); };
-  fila(["Cédula", "Nombre", "Materia", "Notas"], "th");
-  lista.slice(0, 8).forEach(a => a.materias.forEach(m =>
-    fila([a.cedula, a.nombre, m.materia, m.items.map(i => `${i.nombre}: ${i.valor ?? "—"}`).join(" · ")], "td")));
+  fila(["Cédula", "Nombre", "Materia", "Calificado", "Definitiva hasta hoy"], "th");
+  lista.slice(0, 10).forEach(a => a.materias.forEach(m => {
+    const r = calcular({ h: estructuras[m.m] }, m.v);
+    const def = typeof m.d === "number" ? m.d : r.valor;
+    fila([a.cedula, a.nombre, m.m, (typeof m.d === "number" ? 100 : Math.round(r.cob * 100)) + "%", def === null ? "—" : def.toFixed(2)], "td");
+  }));
   $("vista").replaceChildren(t);
 }
 
@@ -78,8 +132,8 @@ async function procesar() {
       estado.textContent = "Corrige el Excel y vuelve a elegirlo:\n" + (r.errores.slice(0, 15).join("\n") || "No se encontraron estudiantes.");
       return;
     }
-    alumnos = r.alumnos; requiereClave = r.requiereClave;
-    estado.className = "aviso ok";
+    alumnos = r.alumnos; requiereClave = r.requiereClave; estructuras = r.estr;
+    estado.className = "aviso ok"; estado.style.whiteSpace = "";
     estado.textContent = `✔ ${alumnos.length} estudiantes leídos. ${requiereClave ? "Ingresarán con cédula y clave." : "Ingresarán solo con la cédula (agrega una columna Clave para mayor privacidad)."}`;
     mostrarVista(alumnos);
     $("generar").disabled = false;
@@ -107,7 +161,7 @@ async function cifrar(lista, conClave, config) {
 }
 
 $("generar").addEventListener("click", async () => {
-  const config = { titulo: $("titulo").value.trim() || "Consulta de notas", maxima: Number($("maxima").value), aprueba: Number($("aprueba").value) };
+  const config = { titulo: $("titulo").value.trim() || "Consulta de notas", maxima: Number($("maxima").value), aprueba: Number($("aprueba").value), estructuras };
   if (!(config.aprueba > 0 && config.aprueba < config.maxima)) { $("progreso").textContent = "Revisa la nota máxima y la mínima para aprobar."; return; }
   $("generar").disabled = true;
   const salida = await cifrar(alumnos, requiereClave, config);
