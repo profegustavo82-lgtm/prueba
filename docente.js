@@ -1,5 +1,5 @@
 const $ = id => document.getElementById(id);
-let alumnos = null, requiereClave = false, estructuras = {};
+let alumnos = null, requiereClave = false, estructuras = {}, cortes = null;
 const norm = s => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toLowerCase();
 
 function valorCelda(v) {
@@ -14,7 +14,7 @@ function parseSeg(s) {
 }
 
 function leerLibro(libro, maxima) {
-  const mapa = new Map(), errores = [], estr = {};
+  const mapa = new Map(), errores = [], estr = {}, info = [];
   let hojasConClave = 0, hojas = 0;
   for (const materia of libro.SheetNames) {
     const E = t => errores.push(`Hoja "${materia}": ${t}`);
@@ -78,6 +78,7 @@ function leerLibro(libro, maxima) {
     const colFinal = cols.find(c => c.final);
     if (!hojasCol.length && !colFinal) { E("no hay columnas de notas."); continue; }
     estr[materia] = raiz.h;
+    const sh = parseSeg(materia); info.push({ m: materia, n: sh.nombre, w: sh.peso });
 
     // 3) Leer a cada estudiante.
     const vistas = new Set();
@@ -105,18 +106,36 @@ function leerLibro(libro, maxima) {
     }
   }
   if (hojasConClave && hojasConClave < hojas) errores.push("Si usas la columna Clave, debe estar en todas las hojas.");
-  return { alumnos: [...mapa.values()], errores, requiereClave: hojasConClave > 0, estr };
+  let cortes = null;
+  const conPeso = info.filter(x => x.w > 0);
+  if (conPeso.length && conPeso.length < info.length) errores.push("Si las hojas llevan porcentaje (por ejemplo «Primer Corte (30%)»), todas las hojas deben llevarlo.");
+  else if (conPeso.length) {
+    const t = conPeso.reduce((a, x) => a + x.w, 0);
+    if (Math.abs(t - 100) > 0.01) errores.push(`Los porcentajes de las hojas suman ${+t.toFixed(2)}% y deben sumar 100%.`);
+    else cortes = info;
+  }
+  return { alumnos: [...mapa.values()], errores, requiereClave: hojasConClave > 0, estr, cortes };
 }
 
 function mostrarVista(lista) {
   const t = document.createElement("table");
   const fila = (celdas, tag) => { const tr = t.insertRow(); celdas.forEach(c => { const e = document.createElement(tag); e.textContent = c; tr.append(e); }); };
-  fila(["Cédula", "Nombre", "Materia", "Calificado", "Definitiva hasta hoy"], "th");
-  lista.slice(0, 10).forEach(a => a.materias.forEach(m => {
-    const r = calcular({ h: estructuras[m.m] }, m.v);
-    const def = typeof m.d === "number" ? m.d : r.valor;
-    fila([a.cedula, a.nombre, m.m, (typeof m.d === "number" ? 100 : Math.round(r.cob * 100)) + "%", def === null ? "—" : def.toFixed(2)], "td");
-  }));
+  const num = v => v === null ? "—" : v.toFixed(2);
+  if (cortes) {
+    const cfg = { cortes, estructuras };
+    fila(["Cédula", "Nombre", ...cortes.map(k => k.m), "Calificado", "Definitiva total"], "th");
+    lista.slice(0, 10).forEach(a => {
+      const r = calcularCurso(cfg, a.materias);
+      fila([a.cedula, a.nombre, ...r.cortes.map(x => num(x.valor)), Math.round(r.cob * 100) + "%", num(r.valor)], "td");
+    });
+  } else {
+    fila(["Cédula", "Nombre", "Materia", "Calificado", "Definitiva hasta hoy"], "th");
+    lista.slice(0, 10).forEach(a => a.materias.forEach(m => {
+      const r = calcular({ h: estructuras[m.m] }, m.v);
+      const def = typeof m.d === "number" ? m.d : r.valor;
+      fila([a.cedula, a.nombre, m.m, (typeof m.d === "number" ? 100 : Math.round(r.cob * 100)) + "%", num(def)], "td");
+    }));
+  }
   $("vista").replaceChildren(t);
 }
 
@@ -132,9 +151,9 @@ async function procesar() {
       estado.textContent = "Corrige el Excel y vuelve a elegirlo:\n" + (r.errores.slice(0, 15).join("\n") || "No se encontraron estudiantes.");
       return;
     }
-    alumnos = r.alumnos; requiereClave = r.requiereClave; estructuras = r.estr;
+    alumnos = r.alumnos; requiereClave = r.requiereClave; estructuras = r.estr; cortes = r.cortes;
     estado.className = "aviso ok"; estado.style.whiteSpace = "";
-    estado.textContent = `✔ ${alumnos.length} estudiantes leídos. ${requiereClave ? "Ingresarán con cédula y clave." : "Ingresarán solo con la cédula (agrega una columna Clave para mayor privacidad)."}`;
+    estado.textContent = `✔ ${alumnos.length} estudiantes leídos. ${cortes ? "Se calculará la definitiva total con el porcentaje de cada hoja. " : ""}${requiereClave ? "Ingresarán con cédula y clave." : "Ingresarán solo con la cédula (agrega una columna Clave para mayor privacidad)."}`;
     mostrarVista(alumnos);
     $("generar").disabled = false;
   } catch (e) {
@@ -161,7 +180,7 @@ async function cifrar(lista, conClave, config) {
 }
 
 $("generar").addEventListener("click", async () => {
-  const config = { titulo: $("titulo").value.trim() || "Consulta de notas", maxima: Number($("maxima").value), aprueba: Number($("aprueba").value), estructuras };
+  const config = { titulo: $("titulo").value.trim() || "Consulta de notas", maxima: Number($("maxima").value), aprueba: Number($("aprueba").value), estructuras, cortes };
   if (!(config.aprueba > 0 && config.aprueba < config.maxima)) { $("progreso").textContent = "Revisa la nota máxima y la mínima para aprobar."; return; }
   $("generar").disabled = true;
   const salida = await cifrar(alumnos, requiereClave, config);

@@ -37,6 +37,12 @@ Reglas:
 - Encabezados simples como `Parcial 1 (30%)` también funcionan (sin cortes).
 - Una columna `Definitiva` escrita a mano reemplaza el cálculo. Columnas como `Observaciones` se muestran como texto.
 
+## Definitiva total con varias hojas (cortes)
+Si cada hoja es un corte y el nombre lleva su porcentaje, por ejemplo `Primer Corte (30%)`, `Segundo Corte (30%)`, `Tercer Corte (40%)`,
+el sitio calcula la **definitiva total** ponderando la nota de cada hoja. Los porcentajes de las hojas deben sumar 100%.
+Cada estudiante debe tener la misma cédula y clave en todas las hojas. Si un corte aún no tiene notas, la definitiva se calcula con lo ya calificado.
+Si las hojas **no** llevan porcentaje, cada hoja se trata como una materia independiente.
+
 ## Privacidad
 Cada registro de `datos.json` está cifrado (AES-GCM, PBKDF2). Aun así el archivo es público: con solo la cédula, alguien con conocimientos técnicos podría probar números hasta descifrar notas. Usa una `Clave` aleatoria de al menos 8 caracteres por estudiante. Ley 1581 de 2012 (Colombia): consulta la política de tu institución.
 

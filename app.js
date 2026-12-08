@@ -24,7 +24,7 @@ function vistaNodo(n, r, c, prof = 0) {
   let texto = "Pendiente";
   if (r.valor !== null) texto = fmt(r.valor) + (n.h && r.cob < COMPLETO ? " · parcial" : "");
   const cabeza = el("div", { className: "fila" },
-    el("span", { className: "nom", textContent: n.h && prof > 0 ? "Promedio " + nombre.charAt(0).toLowerCase() + nombre.slice(1) : nombre }),
+    el("span", { className: "nom", textContent: n.h && prof > 0 && !/^promedio/i.test(n.n) ? "Promedio " + nombre.charAt(0).toLowerCase() + nombre.slice(1) : nombre }),
     el("span", { className: "val", textContent: texto }));
   const caja = [cabeza];
   if (r.valor !== null) {
@@ -40,39 +40,51 @@ function vistaNodo(n, r, c, prof = 0) {
   return d;
 }
 
-function tarjetaMateria(m, c) {
+function bloqueResumen(principal, cob, c, esCorte) {
+  const completo = cob >= COMPLETO;
+  let consejo = "";
+  if (!completo && !esCorte) {
+    const falta = 1 - cob, necesita = (c.aprueba - principal * cob) / falta;
+    consejo = necesita <= 0 ? "¡Ya tienes los puntos necesarios para aprobar!"
+      : necesita > c.maxima ? "Habla con tu docente sobre las opciones para recuperar la materia."
+      : `Para aprobar necesitas en promedio ${fmt(Math.ceil(necesita * 100) / 100)} en lo que falta.`;
+  }
+  const n = nivel(Math.round(principal * 100) / 100, c);
+  const anillo = el("div", { className: "anillo" }, el("div", {},
+    el("strong", { textContent: fmt(principal) }),
+    el("span", { className: "suave", textContent: `de ${fmt(c.maxima)}` })));
+  anillo.style.setProperty("--p", Math.min(100, principal / c.maxima * 100));
+  anillo.style.setProperty("--c", n.color);
+  const chip = el("span", { className: "etiqueta", textContent: `${n.icono} Desempeño ${n.texto}` });
+  chip.style.background = n.color;
+  const rotulo = esCorte ? (completo ? "Nota del corte" : `Corte con el ${Math.round(cob * 100)}% evaluado`)
+                         : (completo ? "Nota definitiva" : `Definitiva con el ${Math.round(cob * 100)}% evaluado`);
+  return el("div", { className: "resumen" }, anillo, el("div", {},
+    el("p", { textContent: rotulo }), chip, el("p", { textContent: consejo })));
+}
+
+function tarjetaMateria(m, c, esCorte = false) {
   const est = c.estructuras[m.m] || [];
   const t = el("section", { className: "tarjeta" }, el("h2", { textContent: m.m }));
   const raiz = calcular({ h: est }, m.v);
   const final = typeof m.d === "number" ? m.d : null;
   const principal = final ?? raiz.valor;
-  const completo = final !== null || raiz.cob >= COMPLETO;
-
-  if (principal !== null) {
-    let consejo = "";
-    if (!completo) {
-      const falta = 1 - raiz.cob, necesita = (c.aprueba - raiz.valor * raiz.cob) / falta;
-      consejo = necesita <= 0 ? "¡Ya tienes los puntos necesarios para aprobar!"
-        : necesita > c.maxima ? "Habla con tu docente sobre las opciones para recuperar la materia."
-        : `Para aprobar necesitas en promedio ${fmt(Math.ceil(necesita * 100) / 100)} en lo que falta.`;
-    }
-    const n = nivel(Math.round(principal * 100) / 100, c);
-    const anillo = el("div", { className: "anillo" }, el("div", {},
-      el("strong", { textContent: fmt(principal) }),
-      el("span", { className: "suave", textContent: `de ${fmt(c.maxima)}` })));
-    anillo.style.setProperty("--p", Math.min(100, principal / c.maxima * 100));
-    anillo.style.setProperty("--c", n.color);
-    const chip = el("span", { className: "etiqueta", textContent: `${n.icono} Desempeño ${n.texto}` });
-    chip.style.background = n.color;
-    t.append(el("div", { className: "resumen" }, anillo, el("div", {},
-      el("p", { textContent: completo ? "Nota definitiva" : `Definitiva con el ${Math.round(raiz.cob * 100)}% evaluado` }),
-      chip, el("p", { textContent: consejo }))));
-  }
+  if (principal !== null) t.append(bloqueResumen(principal, final !== null ? 1 : raiz.cob, c, esCorte));
   if (est.length) t.append(el("p", { className: "suave pista", textContent: "👇 Toca cada sección para ver el detalle de tus notas." }));
-  est.forEach((x, k) => t.append(vistaNodo(x, raiz.hijos[k], c)));
+  est.forEach((x, k) => t.append(vistaNodo(x, raiz.hijos[k], c, 0)));
   for (const [nom, val] of m.t || [])
     t.append(el("div", { className: "nota" }, el("div", { className: "fila" },
       el("span", { textContent: nom }), el("span", { className: "val", textContent: val }))));
+  return t;
+}
+
+// Definitiva total: ponderada con el porcentaje de cada hoja (corte).
+function tarjetaCurso(alumno, c) {
+  const r = calcularCurso(c, alumno.materias);
+  const t = el("section", { className: "tarjeta" }, el("h2", { textContent: "🎓 Definitiva total" }));
+  if (r.valor !== null) t.append(bloqueResumen(r.valor, r.cob, c, false));
+  else t.append(el("p", { className: "suave", textContent: "Todavía no hay notas calificadas." }));
+  c.cortes.forEach((k, j) => t.append(vistaNodo({ n: k.n, w: k.w }, { valor: r.cortes[j].valor, cob: r.cortes[j].cob, hijos: [] }, c)));
   return t;
 }
 
@@ -114,7 +126,10 @@ $("formulario").addEventListener("submit", async ev => {
     imprimir.onclick = () => print();
     $("resultado").append(
       el("section", { className: "tarjeta" }, el("h2", { textContent: `👋 Hola, ${alumno.nombre}` }), todo),
-      ...alumno.materias.map(m => tarjetaMateria(m, datos.config)), imprimir, salir);
+      ...(datos.config.cortes
+        ? [tarjetaCurso(alumno, datos.config), ...datos.config.cortes.map(k => alumno.materias.find(x => x.m === k.m)).filter(Boolean).map(m => tarjetaMateria(m, datos.config, true))]
+        : alumno.materias.map(m => tarjetaMateria(m, datos.config))),
+      imprimir, salir);
     $("formulario").reset(); $("formulario").classList.add("oculto");
   } catch {
     $("mensaje").textContent = `No encontramos notas con esos datos. Revisa la cédula${datos.requiereClave ? " y la clave" : ""}.`;

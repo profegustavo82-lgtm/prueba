@@ -32,3 +32,17 @@ function calcular(nodo, v) {
   });
   return { valor: cob > 0 ? pts / cob : null, cob, hijos };
 }
+
+// Definitiva total: promedio ponderado de las hojas (cortes) según el % de cada hoja.
+function calcularCurso(c, mats) {
+  const cortes = c.cortes.map(k => {
+    const m = mats.find(x => x.m === k.m);
+    if (!m) return { valor: null, cob: 0 };
+    if (typeof m.d === "number") return { valor: m.d, cob: 1 };
+    const r = calcular({ h: c.estructuras[k.m] || [] }, m.v);
+    return { valor: r.valor, cob: r.cob };
+  });
+  let cob = 0, pts = 0;
+  c.cortes.forEach((k, j) => { const p = k.w / 100; cob += p * cortes[j].cob; pts += p * cortes[j].cob * (cortes[j].valor ?? 0); });
+  return { valor: cob > 0 ? pts / cob : null, cob, cortes };
+}
