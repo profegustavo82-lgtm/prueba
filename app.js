@@ -91,6 +91,28 @@ function tarjetaMateria(m, c, esCorte = false) {
   return t;
 }
 
+// Inasistencias: total arriba; al desplegar, cada fecha con su tipo (justificada o injustificada).
+function tarjetaFaltas(alumno) {
+  const f = (alumno.faltas || []).slice().sort((a, b) => a[0].localeCompare(b[0]));
+  const just = f.filter(x => x[1]).length, inj = f.length - just;
+  const titulo = (n) => el("div", { className: "fila" }, el("h2", { textContent: "📅 Inasistencias" }), el("span", { className: "val", textContent: String(n) }));
+  if (!f.length) return el("section", { className: "tarjeta" }, titulo(0), el("p", { className: "suave", textContent: "¡Sin inasistencias registradas! 🎉" }));
+  const plural = (n, a, b) => `${n} ${n === 1 ? a : b}`;
+  const chips = el("div", { className: "chips" },
+    el("span", { className: "insignia j", textContent: "✔ " + plural(just, "justificada", "justificadas") }),
+    el("span", { className: "insignia i", textContent: "✖ " + plural(inj, "injustificada", "injustificadas") }));
+  const lista = el("div", { className: "cuerpo" }, ...f.map(([iso, j, motivo, materia]) => {
+    const [y, m, d] = iso.split("-").map(Number);
+    let fecha = new Date(y, m - 1, d).toLocaleDateString("es-CO", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+    fecha = fecha.charAt(0).toUpperCase() + fecha.slice(1);
+    const detalle = [materia, motivo].filter(Boolean).join(" · ");
+    return el("div", { className: "falta" },
+      el("div", {}, el("strong", { textContent: fecha }), detalle ? el("div", { className: "suave", textContent: detalle }) : ""),
+      el("span", { className: "insignia " + (j ? "j" : "i"), textContent: j ? "✔ Justificada" : "✖ Injustificada" }));
+  }));
+  return el("details", { className: "tarjeta corte" }, el("summary", {}, titulo(f.length), chips), lista);
+}
+
 // Definitiva total: ponderada con el porcentaje de cada hoja (corte).
 function tarjetaCurso(alumno, c) {
   const r = calcularCurso(c, alumno.materias);
@@ -140,8 +162,8 @@ $("formulario").addEventListener("submit", async ev => {
     $("resultado").append(
       el("section", { className: "tarjeta" }, el("h2", { textContent: `👋 Hola, ${alumno.nombre}` }), todo),
       ...(datos.config.cortes
-        ? [tarjetaCurso(alumno, datos.config), ...datos.config.cortes.map(k => alumno.materias.find(x => x.m === k.m)).filter(Boolean).map(m => tarjetaMateria(m, datos.config, true))]
-        : alumno.materias.map(m => tarjetaMateria(m, datos.config))),
+        ? [tarjetaCurso(alumno, datos.config), ...(datos.config.conAsistencia ? [tarjetaFaltas(alumno)] : []), ...datos.config.cortes.map(k => alumno.materias.find(x => x.m === k.m)).filter(Boolean).map(m => tarjetaMateria(m, datos.config, true))]
+        : [...(datos.config.conAsistencia ? [tarjetaFaltas(alumno)] : []), ...alumno.materias.map(m => tarjetaMateria(m, datos.config))]),
       imprimir, salir);
     $("formulario").reset(); $("formulario").classList.add("oculto");
   } catch {

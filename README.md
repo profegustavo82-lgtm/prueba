@@ -43,6 +43,21 @@ el sitio calcula la **definitiva total** ponderando la nota de cada hoja. Los po
 Cada estudiante debe tener la misma cédula y clave en todas las hojas. Si un corte aún no tiene notas, la definitiva se calcula con lo ya calificado.
 Si las hojas **no** llevan porcentaje, cada hoja se trata como una materia independiente.
 
+## Inasistencias (opcional)
+Agrega una hoja llamada **Inasistencias** (también sirve «Faltas»). Una fila por cada falta:
+
+| Cedula | Fecha | Tipo | Motivo |
+|---|---|---|---|
+| 1000000001 | 10/03/2026 | Justificada | Cita médica |
+| 1000000001 | 21/04/2026 | Injustificada | |
+
+- `Tipo`: **Justificada** o **Injustificada** (la plantilla trae una lista desplegable). También se aceptan J/I o Sí/No.
+- `Fecha`: una fecha de Excel o texto como `15/03/2026` (día/mes/año).
+- `Motivo` es opcional. Una columna opcional `Materia` también se muestra junto a la fecha.
+- La cédula debe existir en las hojas de notas, y no puede repetirse la misma fecha (y materia) para un estudiante.
+- Quien no aparece en la hoja se muestra con «Sin inasistencias». Si no agregas la hoja, el sitio no muestra nada de inasistencias.
+- El estudiante ve el total, cuántas son justificadas e injustificadas, y al desplegar cada fecha con su tipo.
+
 ## Privacidad
 Cada registro de `datos.json` está cifrado (AES-GCM, PBKDF2). Aun así el archivo es público: con solo la cédula, alguien con conocimientos técnicos podría probar números hasta descifrar notas. Usa una `Clave` aleatoria de al menos 8 caracteres por estudiante. Ley 1581 de 2012 (Colombia): consulta la política de tu institución.
 

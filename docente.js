@@ -1,5 +1,5 @@
 const $ = id => document.getElementById(id);
-let alumnos = null, requiereClave = false, estructuras = {}, cortes = null;
+let alumnos = null, requiereClave = false, estructuras = {}, cortes = null, conAsistencia = false;
 const norm = s => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toLowerCase();
 
 function valorCelda(v) {
@@ -13,11 +13,37 @@ function parseSeg(s) {
   return { nombre: (m ? s.replace(m[0], "") : s).trim(), peso: m ? Number(m[1].replace(",", ".")) : 0 };
 }
 
+const ES_FALTAS = ["inasistencias", "inasistencia", "faltas", "fallas", "asistencia"];
+function parseFecha(v) {
+  let y, m, d;
+  if (typeof v === "number" && v > 20000 && v < 80000) {            // fecha de Excel (número de serie)
+    const f = new Date((Math.floor(v) - 25569) * 864e5);
+    [y, m, d] = [f.getUTCFullYear(), f.getUTCMonth() + 1, f.getUTCDate()];
+  } else {
+    const t = String(v ?? "").trim();
+    let x = t.match(/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})$/);
+    if (x) [y, m, d] = [+x[1], +x[2], +x[3]];
+    else if ((x = t.match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4})$/))) [d, m, y] = [+x[1], +x[2], +x[3]];   // día/mes/año
+    else return null;
+  }
+  const c = new Date(Date.UTC(y, m - 1, d));
+  if (c.getUTCFullYear() !== y || c.getUTCMonth() !== m - 1 || c.getUTCDate() !== d) return null;
+  return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+}
+function parseTipo(v) {            // true = justificada, false = injustificada, null = no se entiende
+  const t = norm(v);
+  if (!t) return null;
+  if (/^(inj|no|i$|sin)/.test(t)) return false;
+  if (/^(just|si|j$|con)/.test(t)) return true;
+  return null;
+}
+
 function leerLibro(libro, maxima) {
   const mapa = new Map(), errores = [], estr = {}, info = [];
-  let hojasConClave = 0, hojas = 0;
+  let hojasConClave = 0, hojas = 0, hojaFaltas = null;
   for (const materia of libro.SheetNames) {
     const E = t => errores.push(`Hoja "${materia}": ${t}`);
+    if (ES_FALTAS.includes(norm(materia))) { hojaFaltas = materia; continue; }
     const filas = XLSX.utils.sheet_to_json(libro.Sheets[materia], { header: 1, raw: true, defval: null });
     if (!filas.length) continue;
     const cab = filas[0].map(c => String(c ?? "").trim());
@@ -105,6 +131,33 @@ function leerLibro(libro, maxima) {
       mapa.set(cedula, a);
     }
   }
+  if (hojaFaltas) {
+    const E = t => errores.push(`Hoja "${hojaFaltas}": ${t}`);
+    const filas = XLSX.utils.sheet_to_json(libro.Sheets[hojaFaltas], { header: 1, raw: true, defval: null });
+    const cab = (filas[0] || []).map(c => norm(c));
+    const col = nombres => cab.findIndex(c => nombres.includes(c));
+    const iCed = col(["cedula", "documento", "cc", "identificacion"]), iFec = col(["fecha", "dia"]),
+          iTip = col(["tipo", "justificada", "justificacion"]), iMot = col(["motivo", "observacion", "observaciones", "excusa", "detalle"]),
+          iMat = col(["materia", "asignatura", "curso"]);
+    if (iCed < 0 || iFec < 0 || iTip < 0) E("faltan las columnas Cedula, Fecha y Tipo (Justificada o Injustificada).");
+    else {
+      const vistas = new Set();
+      filas.slice(1).forEach((f, n) => {
+        if (f.every(v => v === null || String(v).trim() === "")) return;
+        const donde = `Hoja "${hojaFaltas}", fila ${n + 2}`;
+        const ced = limpiarCedula(f[iCed]), fecha = parseFecha(f[iFec]), just = parseTipo(f[iTip]), a = mapa.get(ced);
+        if (!ced) return errores.push(`${donde}: falta la cédula.`);
+        if (!a) return errores.push(`${donde}: la cédula ${ced} no está en las hojas de notas.`);
+        if (!fecha) return errores.push(`${donde}: la fecha no es válida (usa una fecha de Excel o el formato 15/03/2026).`);
+        if (just === null) return errores.push(`${donde}: en Tipo escribe Justificada o Injustificada.`);
+        const mat = iMat >= 0 ? String(f[iMat] ?? "").trim() : "";
+        const k = `${ced}|${fecha}|${norm(mat)}`;
+        if (vistas.has(k)) return errores.push(`${donde}: esa falta está repetida.`);
+        vistas.add(k);
+        (a.faltas = a.faltas || []).push([fecha, just ? 1 : 0, iMot >= 0 ? String(f[iMot] ?? "").trim() : "", mat]);
+      });
+    }
+  }
   if (hojasConClave && hojasConClave < hojas) errores.push("Si usas la columna Clave, debe estar en todas las hojas.");
   let cortes = null;
   const conPeso = info.filter(x => x.w > 0);
@@ -114,26 +167,28 @@ function leerLibro(libro, maxima) {
     if (Math.abs(t - 100) > 0.01) errores.push(`Los porcentajes de las hojas suman ${+t.toFixed(2)}% y deben sumar 100%.`);
     else cortes = info;
   }
-  return { alumnos: [...mapa.values()], errores, requiereClave: hojasConClave > 0, estr, cortes };
+  return { alumnos: [...mapa.values()], errores, requiereClave: hojasConClave > 0, estr, cortes, conAsistencia: !!hojaFaltas };
 }
 
 function mostrarVista(lista) {
   const t = document.createElement("table");
   const fila = (celdas, tag) => { const tr = t.insertRow(); celdas.forEach(c => { const e = document.createElement(tag); e.textContent = c; tr.append(e); }); };
   const num = v => v === null ? "—" : v.toFixed(2);
+  const rf = a => { const f = a.faltas || [], j = f.filter(x => x[1]).length; return `${f.length} (${j} just. / ${f.length - j} injust.)`; };
+  const extra = a => conAsistencia ? [rf(a)] : [];
   if (cortes) {
     const cfg = { cortes, estructuras };
-    fila(["Cédula", "Nombre", ...cortes.map(k => k.m), "Calificado", "Definitiva total"], "th");
+    fila(["Cédula", "Nombre", ...cortes.map(k => k.m), "Calificado", "Definitiva total", ...(conAsistencia ? ["Faltas"] : [])], "th");
     lista.slice(0, 10).forEach(a => {
       const r = calcularCurso(cfg, a.materias);
-      fila([a.cedula, a.nombre, ...r.cortes.map(x => num(x.valor)), Math.round(r.cob * 100) + "%", num(r.valor)], "td");
+      fila([a.cedula, a.nombre, ...r.cortes.map(x => num(x.valor)), Math.round(r.cob * 100) + "%", num(r.valor), ...extra(a)], "td");
     });
   } else {
-    fila(["Cédula", "Nombre", "Materia", "Calificado", "Definitiva hasta hoy"], "th");
+    fila(["Cédula", "Nombre", "Materia", "Calificado", "Definitiva hasta hoy", ...(conAsistencia ? ["Faltas"] : [])], "th");
     lista.slice(0, 10).forEach(a => a.materias.forEach(m => {
       const r = calcular({ h: estructuras[m.m] }, m.v);
       const def = typeof m.d === "number" ? m.d : r.valor;
-      fila([a.cedula, a.nombre, m.m, (typeof m.d === "number" ? 100 : Math.round(r.cob * 100)) + "%", num(def)], "td");
+      fila([a.cedula, a.nombre, m.m, (typeof m.d === "number" ? 100 : Math.round(r.cob * 100)) + "%", num(def), ...extra(a)], "td");
     }));
   }
   $("vista").replaceChildren(t);
@@ -151,9 +206,9 @@ async function procesar() {
       estado.textContent = "Corrige el Excel y vuelve a elegirlo:\n" + (r.errores.slice(0, 15).join("\n") || "No se encontraron estudiantes.");
       return;
     }
-    alumnos = r.alumnos; requiereClave = r.requiereClave; estructuras = r.estr; cortes = r.cortes;
+    alumnos = r.alumnos; requiereClave = r.requiereClave; estructuras = r.estr; cortes = r.cortes; conAsistencia = r.conAsistencia;
     estado.className = "aviso ok"; estado.style.whiteSpace = "";
-    estado.textContent = `✔ ${alumnos.length} estudiantes leídos. ${cortes ? "Se calculará la definitiva total con el porcentaje de cada hoja. " : ""}${requiereClave ? "Ingresarán con cédula y clave." : "Ingresarán solo con la cédula (agrega una columna Clave para mayor privacidad)."}`;
+    estado.textContent = `✔ ${alumnos.length} estudiantes leídos. ${conAsistencia ? "Se incluirán las inasistencias. " : ""}${cortes ? "Se calculará la definitiva total con el porcentaje de cada hoja. " : ""}${requiereClave ? "Ingresarán con cédula y clave." : "Ingresarán solo con la cédula (agrega una columna Clave para mayor privacidad)."}`;
     mostrarVista(alumnos);
     $("generar").disabled = false;
   } catch (e) {
@@ -171,7 +226,7 @@ async function cifrar(lista, conClave, config) {
     const { id, llave } = await derivar(a.cedula, conClave ? a.clave : "", sal, ITERACIONES);
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const d = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, llave,
-      new TextEncoder().encode(JSON.stringify({ nombre: a.nombre, materias: a.materias })));
+      new TextEncoder().encode(JSON.stringify({ nombre: a.nombre, materias: a.materias, faltas: a.faltas || [] })));
     registros.push([id, { iv: aB64(iv), d: aB64(d) }]);
   }
   registros.sort((x, y) => x[0].localeCompare(y[0])); // no conservar el orden de la lista
@@ -180,7 +235,7 @@ async function cifrar(lista, conClave, config) {
 }
 
 $("generar").addEventListener("click", async () => {
-  const config = { titulo: $("titulo").value.trim() || "Consulta de notas", maxima: Number($("maxima").value), aprueba: Number($("aprueba").value), estructuras, cortes };
+  const config = { titulo: $("titulo").value.trim() || "Consulta de notas", maxima: Number($("maxima").value), aprueba: Number($("aprueba").value), estructuras, cortes, conAsistencia };
   if (!(config.aprueba > 0 && config.aprueba < config.maxima)) { $("progreso").textContent = "Revisa la nota máxima y la mínima para aprobar."; return; }
   $("generar").disabled = true;
   const salida = await cifrar(alumnos, requiereClave, config);
